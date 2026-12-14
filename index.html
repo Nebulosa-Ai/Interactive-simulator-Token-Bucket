@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Token Bucket Rate Limiter — Simulador y Métricas en Vivo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+        rel="stylesheet" />
+    
+    <link rel="stylesheet" href="styles.css" />
+</head>
+
+<body class="min-h-screen font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+    <header class="border-b border-slate-800/90 bg-slate-950/80 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div
+                    class="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center shadow-lg shadow-cyan-500/10">
+                    <svg class="w-5 h-5 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2"
+                        viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                            d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Token Bucket Rate Limiter
+                        </h1>
+                        <span
+                            class="px-2 py-0.5 text-[11px] font-mono font-semibold rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/30">
+                            v1.0 LIVE
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-400">Simulador interactivo de control de tráfico API, ráfagas (burst) y
+                        métricas HTTP 200 / 429</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2.5">
+                <button id="btn-reset-all"
+                    class="px-3.5 py-2 text-xs font-semibold rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 transition flex items-center gap-1.5">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    <span>Reiniciar Todo</span>
+                </button>
+            </div>
+        </div>
+    </header>
+    <div id="toast"
+        class="fixed bottom-5 right-5 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200">
+        <div
+            class="px-4 py-2.5 rounded-xl bg-slate-900 border border-cyan-500/40 text-xs font-mono text-cyan-300 shadow-2xl flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span>
+            <span id="toast-msg">Acción completada</span>
+        </div>
+    </div>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        <section aria-label="Métricas en vivo" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div class="rounded-2xl bg-panel border border-panelborder p-4 shadow-lg">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-medium text-slate-400">Total Peticiones</span>
+                    <span class="p-1.5 rounded-lg bg-slate-800/80 text-slate-300">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                        </svg>
+                    </span>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="kpi-total" class="text-2xl sm:text-3xl font-mono font-bold text-white">0</span>
+                    <span class="text-[11px] font-mono text-slate-500">req</span>
+                </div>
+                <p class="mt-1 text-[11px] text-slate-500 truncate">Cliente activo: <span id="kpi-client-label"
+                        class="text-cyan-400 font-mono">client_alpha</span></p>
+            </div>
+            <div class="rounded-2xl bg-panel border border-emerald-500/20 p-4 shadow-lg">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-medium text-slate-400">Aceptadas (200 OK)</span>
+                    <span
+                        class="px-2 py-0.5 text-[10px] font-mono font-bold rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">200</span>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="kpi-accepted" class="text-2xl sm:text-3xl font-mono font-bold text-emerald-400">0</span>
+                    <span id="kpi-accepted-pct" class="text-xs font-mono text-emerald-500/80">0.0%</span>
+                </div>
+                <p class="mt-1 text-[11px] text-slate-500">Tokens consumidos con éxito</p>
+            </div>
+            <div class="rounded-2xl bg-panel border border-rose-500/20 p-4 shadow-lg">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-medium text-slate-400">Limitadas (429)</span>
+                    <span
+                        class="px-2 py-0.5 text-[10px] font-mono font-bold rounded-md bg-rose-500/10 text-rose-400 border border-rose-500/30">429</span>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="kpi-rejected" class="text-2xl sm:text-3xl font-mono font-bold text-rose-400">0</span>
+                    <span id="kpi-rejected-pct" class="text-xs font-mono text-rose-400/80">0.0%</span>
+                </div>
+                <p class="mt-1 text-[11px] text-slate-500">Too Many Requests bloqueadas</p>
+            </div>
+            <div class="rounded-2xl bg-panel border border-cyan-500/20 p-4 shadow-lg">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-medium text-slate-400">Estado de Cubeta</span>
+                    <span id="bucket-status-badge"
+                        class="px-2 py-0.5 text-[10px] font-mono font-bold rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                        DISPONIBLE
+                    </span>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="kpi-tokens-int" class="text-2xl sm:text-3xl font-mono font-bold text-cyan-400">10</span>
+                    <span id="kpi-tokens-cap" class="text-xs font-mono text-slate-400">/ 10 tokens</span>
+                </div>
+                <p class="mt-1 text-[11px] text-slate-500 font-mono">Recarga: <span id="kpi-refill-info"
+                        class="text-slate-300">+2.0 tok/s</span></p>
+            </div>
+        </section>
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div
+                class="lg:col-span-4 rounded-2xl bg-panel border border-panelborder p-5 flex flex-col justify-between space-y-5 shadow-xl">
+                <div class="space-y-5">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                            Parámetros del Algoritmo
+                        </h2>
+                        <span class="text-[11px] font-mono text-slate-400">Configuración en vivo</span>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-2">
+                            Cliente / API Key (Cubeta Independiente)
+                        </label>
+                        <div class="grid grid-cols-3 gap-2" id="client-selector">
+                            <button type="button" data-client="client_alpha"
+                                class="client-btn active px-2.5 py-2 rounded-xl text-xs font-mono font-semibold border border-cyan-500 bg-cyan-500/15 text-cyan-300 transition text-center truncate">
+                                client_alpha
+                            </button>
+                            <button type="button" data-client="client_beta"
+                                class="client-btn px-2.5 py-2 rounded-xl text-xs font-mono font-medium border border-slate-700 bg-slate-900/70 text-slate-400 hover:text-slate-200 transition text-center truncate">
+                                client_beta
+                            </button>
+                            <button type="button" data-client="mobile_app"
+                                class="client-btn px-2.5 py-2 rounded-xl text-xs font-mono font-medium border border-slate-700 bg-slate-900/70 text-slate-400 hover:text-slate-200 transition text-center truncate">
+                                mobile_app
+                            </button>
+                        </div>
+                        <p class="mt-1.5 text-[11px] text-slate-500">
+                            Cada cliente mantiene su propio contador de tokens sin afectar a los demás.
+                        </p>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <label for="capacity-range" class="text-xs font-medium text-slate-300">
+                                Capacidad Máxima (Burst Size)
+                            </label>
+                            <div class="flex items-center gap-1.5">
+                                <input id="capacity-input" type="number" min="1" max="50" step="1" value="10"
+                                    class="w-16 px-2 py-1 text-right font-mono text-xs font-bold bg-slate-900 border border-slate-700 rounded-lg text-cyan-300 focus:outline-none focus:border-cyan-500" />
+                                <span class="text-[11px] font-mono text-slate-500">tok</span>
+                            </div>
+                        </div>
+                        <input id="capacity-range" type="range" min="1" max="50" step="1" value="10" class="w-full" />
+                        <div class="flex justify-between text-[10px] font-mono text-slate-500">
+                            <span>1 (Estricto)</span>
+                            <span>25</span>
+                            <span>50 (Ráfaga alta)</span>
+                        </div>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <label for="refill-range" class="text-xs font-medium text-slate-300">
+                                Tasa de Recarga (Refill Rate)
+                            </label>
+                            <div class="flex items-center gap-1.5">
+                                <input id="refill-input" type="number" min="0.5" max="15" step="0.5" value="2"
+                                    class="w-16 px-2 py-1 text-right font-mono text-xs font-bold bg-slate-900 border border-slate-700 rounded-lg text-emerald-300 focus:outline-none focus:border-emerald-500" />
+                                <span class="text-[11px] font-mono text-slate-500">tok/s</span>
+                            </div>
+                        </div>
+                        <input id="refill-range" type="range" min="0.5" max="15" step="0.5" value="2" class="w-full" />
+                        <div class="flex justify-between text-[10px] font-mono text-slate-500">
+                            <span>0.5/s</span>
+                            <span>7.5/s</span>
+                            <span>15.0/s</span>
+                        </div>
+                    </div>
+                </div>
+                <button id="btn-refill-bucket" type="button"
+                    class="w-full py-2.5 px-4 rounded-xl bg-slate-800/90 hover:bg-slate-800 text-cyan-300 border border-cyan-500/30 text-xs font-mono font-semibold transition flex items-center justify-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                    </svg>
+                    <span>Llenar Cubeta al 100% Ahora</span>
+                </button>
+            </div>
+            <div
+                class="lg:col-span-4 rounded-2xl bg-panel border border-panelborder p-5 flex flex-col justify-between shadow-xl grid-bg">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                    <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                        Cubeta de Tokens en Vivo
+                    </h2>
+                    <span id="exact-tokens-display"
+                        class="text-xs font-mono font-semibold text-cyan-300 bg-slate-900 px-2.5 py-1 rounded-lg border border-slate-800">
+                        10.00 / 10
+                    </span>
+                </div>
+                <div class="my-4 flex-1 flex flex-col items-center justify-center">
+                    <div
+                        class="relative w-full max-w-[260px] h-64 rounded-b-3xl rounded-t-xl border-x-4 border-b-4 border-t-2 border-slate-600/90 bg-slate-950/90 overflow-hidden shadow-inner flex flex-col justify-end p-3">
+                        <div
+                            class="absolute inset-y-3 right-2 flex flex-col justify-between text-[9px] font-mono text-slate-600 pointer-events-none z-20">
+                            <span>100%</span>
+                            <span>75%</span>
+                            <span>50%</span>
+                            <span>25%</span>
+                            <span>0%</span>
+                        </div>
+                        <div id="bucket-liquid"
+                            class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-cyan-600/35 via-cyan-500/20 to-emerald-400/15 border-t border-cyan-400/50 transition-all duration-100 ease-out pointer-events-none"
+                            style="height: 100%;">
+                        </div>
+                        <div id="tokens-grid"
+                            class="relative z-10 flex flex-wrap-reverse content-start gap-1.5 w-full pr-6 max-h-full overflow-hidden">
+                        </div>
+                        <div id="bucket-empty-overlay"
+                            class="hidden absolute inset-0 z-20 bg-rose-950/40 backdrop-blur-[1px] flex flex-col items-center justify-center text-center p-4">
+                            <span
+                                class="px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-300 font-mono text-xs font-bold">
+                                CUBETA VACÍA (0 TOKENS)
+                            </span>
+                            <span id="next-token-countdown" class="mt-2 text-[11px] font-mono text-rose-200/80">
+                                Próximo token en 0.50s
+                            </span>
+                        </div>
+                    </div>
+                    <div class="w-full max-w-[260px] mt-3 space-y-1">
+                        <div class="flex justify-between text-[11px] font-mono text-slate-400">
+                            <span>Progreso próximo token</span>
+                            <span id="fractional-pct">100%</span>
+                        </div>
+                        <div class="w-full h-2 rounded-full bg-slate-900 border border-slate-800 overflow-hidden">
+                            <div id="fractional-bar"
+                                class="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-75"
+                                style="width: 100%;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div
+                    class="text-center text-[11px] text-slate-400 font-mono bg-slate-950/60 py-2 px-3 rounded-xl border border-slate-800/80">
+                    1 petición entrante = <span class="text-cyan-400 font-semibold">1 token</span> consumido
+                </div>
+            </div>
+            <div
+                class="lg:col-span-4 rounded-2xl bg-panel border border-panelborder p-5 flex flex-col justify-between space-y-5 shadow-xl">
+                <div class="space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                            Simulador de Tráfico API
+                        </h2>
+                        <span class="text-[11px] font-mono text-slate-400">GET /api/v1/resource</span>
+                    </div>
+                    <button id="btn-single-req" type="button"
+                        class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-cyan-600 to-cyan-500 hover:from-cyan-500 hover:to-cyan-400 active:scale-[0.99] text-slate-950 font-bold text-sm shadow-lg shadow-cyan-500/20 transition flex items-center justify-between">
+                        <span class="flex items-center gap-2">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2"
+                                viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                            </svg>
+                            Enviar 1 Petición
+                        </span>
+                        <span class="px-2 py-0.5 rounded-md bg-slate-950/20 font-mono text-xs">-1 token</span>
+                    </button>
+                    <button id="btn-burst-req" type="button"
+                        class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-500/20 to-rose-500/20 hover:from-amber-500/30 hover:to-rose-500/30 active:scale-[0.99] text-amber-300 border border-amber-500/40 font-semibold text-sm transition flex items-center justify-between">
+                        <span class="flex items-center gap-2">
+                            <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2"
+                                viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                            </svg>
+                            Lanzar Ráfaga (Burst ×15)
+                        </span>
+                        <span class="px-2 py-0.5 rounded-md bg-amber-500/20 font-mono text-xs text-amber-200">15 req /
+                            0.6s</span>
+                    </button>
+                    <div class="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <h3 class="text-xs font-semibold text-slate-200">Tráfico Constante Automático</h3>
+                                <p class="text-[11px] text-slate-500">Simula carga continua sobre la API</p>
+                            </div>
+                            <button id="toggle-auto-traffic" type="button" role="switch" aria-checked="false"
+                                class="relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-slate-700 transition-colors duration-200 ease-in-out focus:outline-none">
+                                <span id="toggle-knob"
+                                    class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out translate-x-0"></span>
+                            </button>
+                        </div>
+                        <div>
+                            <span class="block text-[11px] font-mono text-slate-400 mb-1.5">Frecuencia de envío
+                                (RPS):</span>
+                            <div class="grid grid-cols-4 gap-1.5" id="rps-selector">
+                                <button type="button" data-rps="1"
+                                    class="rps-btn py-1.5 rounded-lg text-xs font-mono font-medium bg-slate-900 border border-slate-700 text-slate-400 hover:text-white transition">1/s</button>
+                                <button type="button" data-rps="3"
+                                    class="rps-btn active py-1.5 rounded-lg text-xs font-mono font-semibold bg-cyan-500/20 border border-cyan-500 text-cyan-300 transition">3/s</button>
+                                <button type="button" data-rps="6"
+                                    class="rps-btn py-1.5 rounded-lg text-xs font-mono font-medium bg-slate-900 border border-slate-700 text-slate-400 hover:text-white transition">6/s</button>
+                                <button type="button" data-rps="10"
+                                    class="rps-btn py-1.5 rounded-lg text-xs font-mono font-medium bg-slate-900 border border-slate-700 text-slate-400 hover:text-white transition">10/s</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div
+                    class="p-3 rounded-xl bg-cyan-950/30 border border-cyan-500/20 text-[11px] text-cyan-200/90 leading-relaxed">
+                    <strong class="text-cyan-300">Tip de prueba:</strong> Ajusta la recarga a <code
+                        class="font-mono bg-slate-900 px-1 rounded">2 tok/s</code>, activa el tráfico constante a <code
+                        class="font-mono bg-slate-900 px-1 rounded">6/s</code> y observa cómo se agota el <em>burst</em>
+                    inicial y se estabiliza en 2 aceptadas por segundo.
+                </div>
+            </div>
+        </section>
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div
+                class="lg:col-span-7 rounded-2xl bg-panel border border-panelborder p-5 flex flex-col justify-between shadow-xl">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3 mb-4">
+                    <div>
+                        <h2 class="text-sm font-semibold text-white">Telemetría en Tiempo Real (Últimos 30s)</h2>
+                        <p class="text-[11px] text-slate-400">Peticiones aceptadas (200), rechazadas (429) y nivel de
+                            tokens por segundo</p>
+                    </div>
+                    <div class="flex items-center gap-3 text-[11px] font-mono">
+                        <span class="flex items-center gap-1.5 text-emerald-400">
+                            <span class="w-2.5 h-2.5 rounded-sm bg-emerald-400"></span> 200 OK
+                        </span>
+                        <span class="flex items-center gap-1.5 text-rose-400">
+                            <span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span> 429 Limit
+                        </span>
+                        <span class="flex items-center gap-1.5 text-cyan-400">
+                            <span class="w-2.5 h-0.5 bg-cyan-400"></span> Tokens
+                        </span>
+                    </div>
+                </div>
+                <div id="chart-container"
+                    class="relative w-full h-64 bg-slate-950/80 rounded-xl border border-slate-800/80 overflow-hidden">
+                    <canvas id="metrics-canvas" class="block w-full h-full"></canvas>
+                </div>
+            </div>
+            <div
+                class="lg:col-span-5 rounded-2xl bg-panel border border-panelborder p-5 flex flex-col justify-between shadow-xl">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+                    <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+                        <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2"
+                            viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round"
+                                d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                        </svg>
+                        Inspector de Respuesta HTTP
+                    </h2>
+                    <span id="http-status-pill"
+                        class="px-2.5 py-0.5 rounded-md text-xs font-mono font-bold bg-slate-800 text-slate-300 border border-slate-700">
+                        ESPERANDO TRÁFICO
+                    </span>
+                </div>
+
+                <pre id="http-inspector-code"
+                    class="flex-1 p-3.5 rounded-xl bg-slate-950 border border-slate-800/90 font-mono text-xs leading-relaxed text-slate-300 overflow-x-auto custom-scroll">HTTP/1.1 200 OK
+                    X-Client-ID: client_alpha
+                    X-RateLimit-Limit: 10
+                    X-RateLimit-Remaining: 10
+                    X-RateLimit-Reset: 0s
+                    Content-Type: application/json
+                    {
+                        "status": "ready",
+                        "message": "Envía una petición para inspeccionar cabeceras reales."
+                    }
+                </pre>
+            </div>
+        </section>
+        <section class="rounded-2xl bg-panel border border-panelborder p-5 shadow-xl">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3 mb-3">
+                <div class="flex items-center gap-2.5">
+                    <h2 class="text-sm font-semibold text-white">Log de Eventos en Vivo</h2>
+                    <span id="log-counter"
+                        class="px-2 py-0.5 text-[11px] font-mono rounded-full bg-slate-800 text-slate-400">0
+                        eventos</span>
+                </div>
+                <button id="btn-clear-logs" type="button"
+                    class="text-xs font-mono text-slate-400 hover:text-white transition px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800">
+                    Limpiar consola
+                </button>
+            </div>
+
+            <div id="event-log-list"
+                class="h-52 overflow-y-auto custom-scroll rounded-xl bg-slate-950 border border-slate-800/90 p-3 font-mono text-xs space-y-1.5">
+                <div class="text-slate-500 italic">-- Sistema inicializado. Listo para recibir peticiones en
+                    /api/v1/resource --</div>
+            </div>
+        </section>
+        <section class="rounded-2xl bg-panel border border-panelborder p-5 sm:p-6 shadow-xl">
+            <details class="group">
+                <summary class="flex items-center justify-between cursor-pointer list-none">
+                    <div class="flex items-center gap-2.5">
+                        <span class="p-1.5 rounded-lg bg-cyan-500/10 text-cyan-400 border border-cyan-500/30">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round"
+                                    d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                            </svg>
+                        </span>
+                        <div>
+                            <h2 class="text-sm sm:text-base font-semibold text-white">Arquitectura del Algoritmo y
+                                Comparativa Técnica</h2>
+                            <p class="text-xs text-slate-400">Fórmula matemática exacta y cuándo elegir Token Bucket vs.
+                                Fixed Window vs. Sliding Window</p>
+                        </div>
+                    </div>
+                    <span class="text-xs font-mono text-cyan-400 group-open:rotate-180 transition-transform">▼</span>
+                </summary>
+                <div
+                    class="mt-5 pt-5 border-t border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-6 text-xs text-slate-300 leading-relaxed">
+                    <div class="space-y-3">
+                        <h3 class="text-sm font-semibold text-cyan-300">¿Cómo funciona el algoritmo Token Bucket?</h3>
+                        <p>
+                            El algoritmo utiliza una cubeta con capacidad máxima <code
+                                class="font-mono text-cyan-300">C</code> que se rellena de forma continua a una tasa
+                            <code class="font-mono text-emerald-300">R</code> tokens por segundo. En lugar de usar un
+                            temporizador costoso por usuario, se calcula bajo demanda (<em>lazy refill</em>) en cada
+                            petición:
+                        </p>
+                        <div
+                            class="p-3 rounded-xl bg-slate-950 border border-slate-800 font-mono text-[11px] text-cyan-200 overflow-x-auto">
+                            elapsed = now - last_refill_timestamp<br />
+                            tokens = min(capacity, tokens + elapsed * refill_rate)<br />
+                            if tokens >= 1: tokens -= 1 → 200 OK<br />
+                            else: retry_after = (1 - tokens) / refill_rate → 429
+                        </div>
+                        <p class="text-slate-400">
+                            Complejidad espacial <strong class="text-slate-200">O(1)</strong> por cliente (solo guarda 2
+                            números: <code class="font-mono">tokens</code> y <code
+                                class="font-mono">last_timestamp</code>), ideal para implementaciones distribuidas con
+                            Redis + Lua scripts.
+                        </p>
+                    </div>
+
+                    <div class="space-y-3">
+                        <h3 class="text-sm font-semibold text-emerald-300">Comparativa de Algoritmos de Rate Limiting
+                        </h3>
+                        <div class="overflow-x-auto rounded-xl border border-slate-800">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr
+                                        class="bg-slate-950 text-slate-400 font-mono text-[11px] border-b border-slate-800">
+                                        <th class="p-2.5">Algoritmo</th>
+                                        <th class="p-2.5">Permite Ráfagas</th>
+                                        <th class="p-2.5">Memoria</th>
+                                        <th class="p-2.5">Uso Típico</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-800/80 text-[11px]">
+                                    <tr class="bg-cyan-950/20">
+                                        <td class="p-2.5 font-mono font-semibold text-cyan-300">Token Bucket</td>
+                                        <td class="p-2.5 text-emerald-400">Sí (hasta C)</td>
+                                        <td class="p-2.5 font-mono">O(1)</td>
+                                        <td class="p-2.5">APIs públicas (AWS, Stripe)</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="p-2.5 font-mono text-slate-200">Fixed Window</td>
+                                        <td class="p-2.5 text-amber-400">Pico en bordes</td>
+                                        <td class="p-2.5 font-mono">O(1)</td>
+                                        <td class="p-2.5">Cuotas simples por minuto/hora</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="p-2.5 font-mono text-slate-200">Sliding Window Log</td>
+                                        <td class="p-2.5 text-rose-400">No (estricto)</td>
+                                        <td class="p-2.5 font-mono">O(N)</td>
+                                        <td class="p-2.5">Endpoints críticos / login</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </details>
+        </section>
+    </main>
+    
+    <script src="app.js"></script>
+</body>
+
+</html>
